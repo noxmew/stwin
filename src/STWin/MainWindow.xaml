@@ -46,7 +46,7 @@
               <MenuItem x:Name="PinBox" Header="窗口置顶" IsCheckable="True" Click="PinClick"/>
               <MenuItem x:Name="SizingBox" Header="自适应缩放" IsCheckable="True" Click="SizingClick"/>
               <Separator/>
-              <MenuItem x:Name="MuteBox" Header="静音" IsCheckable="True" Click="PreferencesClick" ToolTip="下次连接时生效"/>
+              <MenuItem x:Name="MuteBox" Header="静音" IsCheckable="True" Click="MuteClick" ToolTip="立即生效"/>
               <MenuItem x:Name="KeysBox" Header="系统组合键发送到分身" IsCheckable="True" Click="PreferencesClick" ToolTip="下次连接时生效"/>
               <Separator/>
               <MenuItem x:Name="CheckUpdatesButton" Header="检查更新" Click="CheckUpdatesClick"/>

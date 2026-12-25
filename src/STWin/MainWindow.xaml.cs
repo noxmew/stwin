@@ -67,6 +67,7 @@ public partial class MainWindow : Window
         }
         host.FullscreenModeChanged += () => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(SyncFullscreenFromHost));
         host.MinimizeRequested += () => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(MinimizeNativeFullscreen));
+        host.AudioFailed += error => Dispatcher.BeginInvoke(new Action(() => { if (!exiting) Error(error); }));
         connectionBarTracker.MonitorMismatch += monitor =>
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => ReanchorNativeFullscreen(monitor)));
         connection = new DesktopConnection(host, settings);
@@ -639,10 +640,10 @@ public partial class MainWindow : Window
                     }
                     if (arguments.TryGetProperty("topmost", out var pin))
                         PinBox.IsChecked = Topmost = settings.Topmost = pin.GetBoolean();
-                    if (arguments.TryGetProperty("muted", out var mute)) MuteBox.IsChecked = settings.Muted = mute.GetBoolean();
+                    if (arguments.TryGetProperty("muted", out var mute)) SetMuted(mute.GetBoolean());
                     if (arguments.TryGetProperty("remoteKeys", out var keys)) KeysBox.IsChecked = settings.RemoteKeys = keys.GetBoolean();
                     settings.Save();
-                    return new("设置已保存；静音和系统组合键在下次连接时生效。", Data: SettingsSnapshot());
+                    return new("设置已保存；静音立即生效，系统组合键在下次连接时生效。", Data: SettingsSnapshot());
                 case "take_screenshot":
                     await PrepareAutomationTargetAsync(token);
                     var screenshot = await CaptureDesktopPngAsync(token);
@@ -790,9 +791,18 @@ public partial class MainWindow : Window
         try { if (host.IsHandleCreated) host.SetSizing(value); settings.SmartSizing = value; Save(); }
         catch (Exception ex) { SizingBox.IsChecked = settings.SmartSizing; Error(ex); }
     }
+    private void SetMuted(bool enabled)
+    {
+        host.SetMuted(enabled);
+        MuteBox.IsChecked = settings.Muted = enabled;
+    }
+    private void MuteClick(object sender, RoutedEventArgs e)
+    {
+        try { SetMuted(MuteBox.IsChecked == true); Save(); }
+        catch (Exception ex) { MuteBox.IsChecked = settings.Muted; Error(ex); }
+    }
     private void PreferencesClick(object sender, RoutedEventArgs e)
     {
-        settings.Muted = MuteBox.IsChecked == true;
         settings.RemoteKeys = KeysBox.IsChecked == true;
         Save();
         Status("设置已保存，将在下次连接时生效。");

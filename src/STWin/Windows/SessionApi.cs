@@ -15,6 +15,11 @@ internal static class SessionApi
     [DllImport("wtsapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool WTSGetChildSessionId(out uint id);
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WTSEnumerateSessionsW(IntPtr server, uint reserved, uint version, out IntPtr sessions, out int count);
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr memory);
     [DllImport("wtsapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool WTSLogoffSession(IntPtr server, uint id, [MarshalAs(UnmanagedType.Bool)] bool wait);
@@ -32,7 +37,21 @@ internal static class SessionApi
     {
         var success = WTSGetChildSessionId(out var id);
         var error = success ? 0 : Marshal.GetLastWin32Error();
-        return DecodeChildQuery(success, id, error);
+        var child = DecodeChildQuery(success, id, error);
+        if (!child.HasValue) return null;
+        // Windows can retain the last child ID after that session has ended.
+        // Only expose it while it is present in the live session list.
+        if (!WTSEnumerateSessionsW(IntPtr.Zero, 0, 1, out var sessions, out var count))
+            throw Error("读取桌面会话列表失败");
+        try
+        {
+            var size = Marshal.SizeOf<SessionInfo>();
+            for (var index = 0; index < count; index++)
+                if (Marshal.PtrToStructure<SessionInfo>(IntPtr.Add(sessions, index * size)).Id == child.Value)
+                    return child;
+            return null;
+        }
+        finally { WTSFreeMemory(sessions); }
     }
     internal static uint? DecodeChildQuery(bool success, uint id, int error)
     {
@@ -51,5 +70,12 @@ internal static class SessionApi
     {
         var code = Marshal.GetLastWin32Error();
         return new Win32Exception(code, $"{operation}（Windows {code}）：{new Win32Exception(code).Message}");
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SessionInfo
+    {
+        public uint Id;
+        public IntPtr StationName;
+        public int State;
     }
 }

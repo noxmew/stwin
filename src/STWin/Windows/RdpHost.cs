@@ -17,10 +17,12 @@ internal sealed class RdpHost : AxHost
     private readonly Action fullscreenCallback;
     private readonly Action minimizeCallback;
     private readonly Action<int, int> desktopSizeCallback;
+    private readonly RdpAudio audio = new();
     private object? eventClient;
 
     public event Action? FullscreenModeChanged;
     public event Action? MinimizeRequested;
+    public event Action<Exception>? AudioFailed;
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int PutConnectionBarTextDelegate(IntPtr client, [MarshalAs(UnmanagedType.BStr)] string text);
@@ -31,6 +33,7 @@ internal sealed class RdpHost : AxHost
         fullscreenCallback = () => FullscreenModeChanged?.Invoke();
         minimizeCallback = () => MinimizeRequested?.Invoke();
         desktopSizeCallback = (width, height) => DesktopSize = new(width, height);
+        audio.Failed += error => AudioFailed?.Invoke(error);
     }
 
     protected override void CreateSink()
@@ -67,6 +70,11 @@ internal sealed class RdpHost : AxHost
         }
         base.DetachSink();
     }
+    protected override void Dispose(bool disposing)
+    {
+        try { if (disposing) audio.Dispose(); }
+        finally { base.Dispose(disposing); }
+    }
     private object Client => GetOcx() ?? throw new InvalidOperationException("桌面显示组件尚未准备好。");
     public int ConnectionState => IsHandleCreated ? Convert.ToInt32(Get(Client, "Connected")) : 0;
     public int DisconnectReason => Convert.ToInt32(Get(Client, "ExtendedDisconnectReason"));
@@ -95,7 +103,9 @@ internal sealed class RdpHost : AxHost
         SetConnectionBarText(client, "桌面分身");
         var secured = Get(client, "SecuredSettings2");
         Put(secured, "KeyboardHookMode", settings.RemoteKeys ? 1 : 0);
-        Put(secured, "AudioRedirectionMode", settings.Muted ? 2 : 0);
+        // Keep playback available so muting and unmuting never require a reconnect.
+        SetMuted(settings.Muted);
+        Put(secured, "AudioRedirectionMode", 0);
         object value = true;
         ((IExtendedSettings)client).SetProperty("ConnectToChildSession", ref value);
     }
@@ -129,6 +139,7 @@ internal sealed class RdpHost : AxHost
         Settings.Log($"已调整分辨率：{DesktopSize.Width} × {DesktopSize.Height}");
     }
     public void SetSizing(bool enabled) => Put(Get(Client, "AdvancedSettings7"), "SmartSizing", enabled);
+    public void SetMuted(bool enabled) => audio.SetMuted(enabled);
     public void SetFullscreen(bool enabled)
     {
         if (ConnectionState != 1) throw new InvalidOperationException("只能在桌面已连接时切换全屏。");
